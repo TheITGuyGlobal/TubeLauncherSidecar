@@ -179,16 +179,4 @@ class LibraryTest {
         val plan = plan(stored, listOf(moved, new, card.copy(id = id(3))))
         assertEquals(WatchNextPlan(listOf(new), listOf(2L to moved), listOf(1, 3)), plan)
     }
-
-    @Test
-    fun `a card's link gives its video`() {
-        val video = id(1)
-        listOf(
-            "intent://www.youtube.com/watch?v=$video#Intent;scheme=https;end",
-            "https://www.youtube.com/watch?v=$video&t=5s",
-            "vnd.youtube://$video",
-            "https://youtu.be/$video"
-        ).forEach { assertEquals(it, video, videoIn(it)) }
-        assertEquals(null, videoIn("https://www.youtube.com/tv"))
-    }
 }

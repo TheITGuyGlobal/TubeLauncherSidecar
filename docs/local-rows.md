@@ -1,7 +1,26 @@
 # Can the TV's own rows take the place of the YouTube sign-in?
 
-The YouTube app and SmartTube already give rows to the TV's home screen. An app with the TV listings permission can read
-them. If they hold enough, this app needs no sign-in, and all of its data comes from the TV.
+**No.** The owner did the test on their TV on 2026-12-22, with version 0.2.x. Nothing on the TV gives the place in a video
+that plays in SmartTube.
+
+The YouTube app and SmartTube give rows to the TV's home screen. An app with the TV listings permission
+(`READ_TV_LISTINGS`) can read them. With enough data in them, this app would need no sign-in.
+
+## What the TV showed
+
+| Source | Result |
+| --- | --- |
+| The YouTube app's Continue watching cards | They did not update after a video in SmartTube. |
+| SmartTube's rows | No row had the place in a video. |
+| SmartTube's Subscriptions row | It was readable, and had the correct videos. |
+
+So the progress comes from YouTube, with the sign-in.
+
+The Subscriptions row could give the new videos, but the app does not use it. YouTube's public feeds give them already,
+with the channel's id. The row gives the channel only as text, and it is only as new as SmartTube's last update of it.
+
+Version 0.2.0 had a screen for this test, **Check the TV's rows**. Version 0.2.2 removed it, with its permission. Its code
+is `TvRows.kt` in the tag `v0.2.1`.
 
 ## What SmartTube's source shows
 
@@ -14,33 +33,3 @@ SmartTube writes three channel rows: Subscriptions, History and Recommended.
 | Do the rows have the channel? | Only as text in the description, with the views and the date. |
 | How often do they change? | Each 15 minutes, but not while SmartTube is open. |
 | Can another app ask for an update? | Probably: its receiver is open to other apps. |
-
-So the Subscriptions row can probably give the new videos, with a filter on the channel's name. The History row cannot
-give the progress.
-
-## What only the TV can show
-
-1. Does the YouTube app write Continue watching cards on this TV?
-2. Do they have the place and the length?
-3. Does a video that you watch in SmartTube get a card there, with the YouTube app closed?
-4. Does the card's link hold the video id? Without it, SmartTube cannot open the video.
-
-Questions 3 and 4 decide it. If one answer is no, the progress must come from YouTube with the sign-in.
-
-## How to find out
-
-1. In the app, select **Check the TV's rows** (also on the sign-in screen), and allow the permission.
-2. Note the cards of YouTube.
-3. Play a part of another video in SmartTube, and close SmartTube. Do not open the YouTube app.
-4. Wait some minutes, and select **Read again**. Then do the same the next day.
-
-If Android does not ask for the permission, use this command from a computer:
-
-```
-adb shell pm grant com.biskyt.tubelaunchersidecar android.permission.READ_TV_LISTINGS
-```
-
-## If it works
-
-- This app reads both rows, applies the filter, and writes its own cards. They open SmartTube.
-- MyTVLauncher needs no change. It has a switch for each app's Continue watching cards: turn off YouTube's.

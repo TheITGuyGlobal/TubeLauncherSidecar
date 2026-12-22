@@ -63,7 +63,8 @@ import kotlinx.coroutines.launch
 /** The app's settings: its only screen of its own. */
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+        // Another version of the app can have saved a panel that this one does not know: reading it would crash.
+        super.onCreate(savedInstanceState?.takeIf { it.getInt(SAVED_BY) == BuildConfig.VERSION_CODE })
         RefreshWorker.hourly(this)
         setContent {
             LauncherTheme(ACCENT) {
@@ -71,6 +72,15 @@ class MainActivity : ComponentActivity() {
                 SidecarScreen(sidecar, remember { openedFile(intent) })
             }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt(SAVED_BY, BuildConfig.VERSION_CODE)
+    }
+
+    internal companion object {
+        const val SAVED_BY = "saved by version"
     }
 }
 
@@ -84,7 +94,7 @@ private fun openedFile(intent: Intent): Uri? = when (intent.action) {
 /** Coral, one of MyTVLauncher's own accent colours. */
 internal const val ACCENT = 0xFFF2766B.toInt()
 
-private enum class Panel { SIGN_OUT, CHANNELS, ACCESS, RESTORE, TV_ROWS }
+private enum class Panel { SIGN_OUT, CHANNELS, ACCESS, RESTORE }
 
 private val dayChoices = listOf(3, 7, 14, 30)
 private val newChoices = listOf(1, 3, 5, 10)
@@ -106,7 +116,7 @@ fun SidecarScreen(sidecar: Sidecar, file: Uri? = null) {
     Box(Modifier.fillMaxSize().background(Palette.background), contentAlignment = Alignment.TopCenter) {
         when {
             state == null -> Unit
-            state.account == null -> SignInScreen(sidecar, state.lastError, { panel = Panel.RESTORE }, { panel = Panel.TV_ROWS })
+            state.account == null -> SignInScreen(sidecar, state.lastError) { panel = Panel.RESTORE }
             else -> SettingsList(sidecar, state) { panel = it }
         }
     }
@@ -120,7 +130,6 @@ fun SidecarScreen(sidecar: Sidecar, file: Uri? = null) {
         Panel.CHANNELS -> ChannelsPanel(sidecar, state, close)
         Panel.ACCESS -> AccessPanel("adb shell cmd notification allow_listener ${listener(LocalContext.current)}", close)
         Panel.RESTORE -> RestorePanel(sidecar, opened, close)
-        Panel.TV_ROWS -> TvRowsPanel(state.settings.app, close)
         null -> Unit
     }
 }
@@ -246,7 +255,6 @@ private fun BackupRows(sidecar: Sidecar, state: SavedState, open: (Panel) -> Uni
         { sidecar.settings { it.copy(autoBackup = !it.autoBackup) } }
     ) { Toggle(state.settings.autoBackup) }
     SettingRow("Restore a backup", null, { open(Panel.RESTORE) })
-    SettingRow("Check the TV's rows", "Shows what YouTube and SmartTube give to the TV's home screen.", { open(Panel.TV_ROWS) })
 }
 
 /** Opens Android's notification access page for this app, else its list of all apps. False if the TV has neither. */

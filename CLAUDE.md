@@ -40,7 +40,7 @@ Continue watching. For the user's view, see `README.md`.
 - It takes `https://www.youtube.com/` links for a video or channel. It ignores `t=0`.
 - The `account_name` extra selects its account with that name.
 - It has no API for its history or positions. Its media session ends when its player closes: `PlaybackListener`.
-- Its rows on the TV's home screen, and those of the YouTube app: see `docs/local-rows.md`.
+- Its rows on the TV's home screen, and the YouTube app's cards, cannot replace the sign-in: see `docs/local-rows.md`.
 
 ## YouTube
 - The sign-in and the `youtubei` calls are YouTube's private API for its TV app. They change without notice.

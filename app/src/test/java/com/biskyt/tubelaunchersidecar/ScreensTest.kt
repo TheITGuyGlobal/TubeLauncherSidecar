@@ -154,7 +154,7 @@ class ScreensTest {
                 it.setContent {
                     LauncherTheme(ACCENT) {
                         Box(Modifier.fillMaxSize().background(Palette.background)) {
-                            SignInPage(SignInStep.Code(code), null, {}, {}, {}, {})
+                            SignInPage(SignInStep.Code(code), null, {}, {}, {})
                         }
                     }
                 }
