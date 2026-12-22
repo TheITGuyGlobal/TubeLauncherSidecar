@@ -34,7 +34,10 @@ data class SignInCode(
     val intervalMs: Long,
     val expiresInMs: Long,
     val client: ClientData
-)
+) {
+    /** The page with the code filled in, for a phone's camera. */
+    val qrUrl get() = "$url?user_code=$userCode"
+}
 
 sealed interface SignInResult {
     data object Waiting : SignInResult

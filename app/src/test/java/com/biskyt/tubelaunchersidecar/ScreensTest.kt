@@ -1,6 +1,13 @@
 package com.biskyt.tubelaunchersidecar
 
 import android.content.Intent
+import android.net.Uri
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
@@ -9,12 +16,14 @@ import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import com.biskyt.tubelaunchersidecar.core.Account
+import com.biskyt.tubelaunchersidecar.core.Backup
 import com.biskyt.tubelaunchersidecar.core.ClientData
 import com.biskyt.tubelaunchersidecar.core.Library
-import com.biskyt.tubelaunchersidecar.core.Playback
 import com.biskyt.tubelaunchersidecar.core.SavedState
+import com.biskyt.tubelaunchersidecar.core.SignInCode
 import com.biskyt.tubelaunchersidecar.core.SmartTubeApp
 import com.biskyt.tubelaunchersidecar.core.Subscription
+import com.biskyt.tubelaunchersidecar.core.Video
 import com.biskyt.tubelaunchersidecar.testutil.FakeTvProvider
 import com.biskyt.tubelaunchersidecar.testutil.createUiEmptyComposeRule
 import com.biskyt.tubelaunchersidecar.testutil.focusedText
@@ -23,9 +32,15 @@ import com.biskyt.tubelaunchersidecar.testutil.stopMainThreadEffects
 import com.biskyt.tubelaunchersidecar.testutil.topRoot
 import com.biskyt.tubelaunchersidecar.testutil.waitAdvancingClock
 import com.biskyt.tubelaunchersidecar.testutil.waitForText
+import com.biskyt.tubelaunchersidecar.ui.ACCENT
 import com.biskyt.tubelaunchersidecar.ui.ItemOptionsActivity
 import com.biskyt.tubelaunchersidecar.ui.MainActivity
+import com.biskyt.tubelaunchersidecar.ui.SignInPage
+import com.biskyt.tubelaunchersidecar.ui.SignInStep
+import com.biskyt.tubelaunchersidecar.ui.theme.LauncherTheme
+import com.biskyt.tubelaunchersidecar.ui.theme.Palette
 import com.github.takahirom.roborazzi.captureRoboImage
+import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -55,12 +70,17 @@ class ScreensTest {
         FakeTvProvider.install()
         val account = Account("r", ClientData("c", "s"), "Living room")
         val start = SavedState(account = account, subscriptions = channels, followed = setOf(channels[1].id))
-        val played = Library.played(
-            start,
-            Playback(video, "How to prune roses", "Garden Talk", 1_200_000, 300_000),
-            System.currentTimeMillis()
-        )
-        runBlocking { app.sidecar.store.update { played } }
+        val part =
+            Video(
+                video,
+                "How to prune roses",
+                channels[0].id,
+                "Garden Talk",
+                1_200_000,
+                300_000,
+                lastWatchedAt = System.currentTimeMillis()
+            )
+        runBlocking { app.sidecar.store.update { start.copy(videos = mapOf(video to part)) } }
     }
 
     @After
@@ -98,6 +118,49 @@ class ScreensTest {
             picture("channels")
             press("Slow Trains")
             compose.waitAdvancingClock { state?.followed == setOf(channels[1].id, channels[2].id) }
+        }
+    }
+
+    @Test
+    fun `the app shows only the sign-in until there is an account`() {
+        runBlocking { app.sidecar.store.update { Library.signOut(it) } }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            compose.waitForText("Sign in to YouTube")
+            assertEquals(0, compose.onAllNodes(hasText("Open videos in")).fetchSemanticsNodes(false).size)
+            compose.waitAdvancingClock { "Get a new code" in compose.focusedText() }
+            press("Restore a backup")
+            compose.waitForText("Choose a file")
+        }
+    }
+
+    @Test
+    fun `an opened backup is offered once, and then another can be chosen`() {
+        val file = File(app.cacheDir, "opened.json").apply { writeText(Backup.of(state!!, 1)!!.toJson()) }
+        val intent = Intent(app, MainActivity::class.java).setAction(Intent.ACTION_VIEW).setData(Uri.fromFile(file))
+        ActivityScenario.launch<MainActivity>(intent).use {
+            compose.waitForText("channels for new videos: 1")
+            press("Cancel")
+            press("Restore a backup")
+            compose.waitForText("Choose a file")
+        }
+    }
+
+    @Test
+    fun `the sign-in shows a QR code`() {
+        val code = SignInCode("ABC-DEF-GHI", "https://www.google.com/device", "d", 5_000, 60_000, ClientData("c", "s"))
+        assertEquals("https://www.google.com/device?user_code=ABC-DEF-GHI", code.qrUrl)
+        ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+            scenario.onActivity {
+                it.setContent {
+                    LauncherTheme(ACCENT) {
+                        Box(Modifier.fillMaxSize().background(Palette.background)) {
+                            SignInPage(SignInStep.Code(code), null, {}, {}, {}, {})
+                        }
+                    }
+                }
+            }
+            compose.waitForText("ABC-DEF-GHI")
+            picture("sign-in")
         }
     }
 

@@ -1,26 +1,26 @@
 package com.biskyt.tubelaunchersidecar
 
+import android.content.ContentUris
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.ResolveInfo
-import android.media.MediaMetadata
-import android.media.session.MediaSession
-import android.media.session.PlaybackState
-import android.os.Looper
-import android.os.SystemClock
+import android.provider.MediaStore
 import androidx.test.core.app.ApplicationProvider
 import com.biskyt.tubelaunchersidecar.core.Account
 import com.biskyt.tubelaunchersidecar.core.ClientData
 import com.biskyt.tubelaunchersidecar.core.Library
-import com.biskyt.tubelaunchersidecar.core.Playback
 import com.biskyt.tubelaunchersidecar.core.SavedState
 import com.biskyt.tubelaunchersidecar.core.SmartTubeApp
 import com.biskyt.tubelaunchersidecar.core.Subscription
+import com.biskyt.tubelaunchersidecar.core.Video
 import com.biskyt.tubelaunchersidecar.core.YouTube
+import com.biskyt.tubelaunchersidecar.testutil.FakeDownloads
 import com.biskyt.tubelaunchersidecar.testutil.FakeTvProvider
 import java.io.File
 import java.time.Instant
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -70,15 +70,28 @@ class SidecarTest {
     private val feed get() = "<feed xmlns:yt=\"y\"><entry><yt:videoId>$video</yt:videoId><title>New one</title>" +
         "<link href=\"https://www.youtube.com/watch?v=$video\"/><published>${Instant.now().minusSeconds(60)}</published></entry></feed>"
 
-    private fun sidecar(file: File = File(app.cacheDir, "s.json")) =
-        Sidecar(Store(file), lazyOf(YouTube(OkHttpClient(), server.url("/").toString().trimEnd('/'))), WatchNext(app))
+    private fun sidecar(file: File = File(app.cacheDir, "s.json")) = Sidecar(
+        Store(file),
+        lazyOf(YouTube(OkHttpClient(), server.url("/").toString().trimEnd('/'))),
+        WatchNext(app),
+        BackupFiles(app),
+        afterCloseMs = 0
+    )
 
-    private fun playback(minutes: Long) = Playback(video, "A video", "Garden Talk", 1_200_000, minutes * 60_000)
+    private val account = Account("r", ClientData("c", "s"), "Me")
+
+    private suspend fun signedIn(sidecar: Sidecar) = sidecar.store.update {
+        SavedState(account = account, subscriptions = listOf(channel), followed = setOf(channel.id))
+    }
+
+    private val watched = Video(video, "A video", null, "Garden Talk", 1_200_000, 300_000, lastWatchedAt = System.currentTimeMillis())
 
     @Test
-    fun `playback goes to Watch Next, once for each change`() = runBlocking {
+    fun `a part-watched video goes to Watch Next, once for each change`() = runBlocking {
         val sidecar = sidecar()
-        sidecar.played(playback(5)).join()
+        sidecar.change { s, _ -> s.copy(videos = mapOf(video to watched)) }.join()
+        assertTrue("nothing with no sign-in", tv.rows.isEmpty())
+        sidecar.change { s, _ -> s.copy(account = account) }.join()
         val row = tv.rows.values.single()
         assertEquals(
             listOf("A video", "Garden Talk", video, 300_000, 1_200_000),
@@ -118,8 +131,7 @@ class SidecarTest {
     @Test
     fun `a refresh reads the followed channels though the history fails, and not again at once`() = runBlocking {
         val sidecar = sidecar()
-        val account = Account("r", ClientData("c", "s"), "Me")
-        sidecar.store.update { SavedState(account = account, subscriptions = listOf(channel), followed = setOf(channel.id)) }
+        signedIn(sidecar)
         sidecar.refresh()
         val state = sidecar.store.get()
         assertEquals("New · Garden Talk", tv.rows.values.single().get("episode_title"))
@@ -131,46 +143,84 @@ class SidecarTest {
     }
 
     @Test
+    fun `an update with no sign-in takes the old cards away`() = runBlocking {
+        val old = sidecar()
+        old.change { s, _ -> s.copy(account = account, videos = mapOf(video to watched)) }.join()
+        assertEquals(1, tv.rows.size)
+        old.store.update { it.copy(account = null) }
+        old.refresh()
+        assertTrue(tv.rows.isEmpty())
+        assertEquals("YouTube is not asked", 0, requests)
+    }
+
+    @Test
     fun `a new sign-in keeps the chosen channels`() = runBlocking {
         val sidecar = sidecar()
         sidecar.store.update { SavedState(subscriptions = listOf(channel), followed = setOf(channel.id)) }
-        sidecar.signIn("r", ClientData("c", "s"), null)
+        sidecar.signIn("r", ClientData("c", "s"), null).join()
+        assertTrue("the first update runs", sidecar.store.get().refreshedAt > 0)
         assertEquals(setOf(channel.id), sidecar.store.get().followed)
+    }
+
+    @Test
+    fun `YouTube is asked for the history when SmartTube's player closes`() = runBlocking {
+        val sidecar = sidecar()
+        sidecar.playerClosed()
+        signedIn(sidecar)
+        sidecar.playerClosed()
+        withTimeout(10_000) { while (sidecar.store.get().lastError == null) delay(20) }
+        assertTrue(requests > 0)
+    }
+
+    @Test
+    fun `a refresh makes a backup, which a new install restores`() = runBlocking {
+        val first = sidecar()
+        signedIn(first)
+        first.refresh()
+        val backup = requireNotNull(first.latestBackup())
+        first.change { s, _ -> Library.signOut(s) }.join()
+        first.refresh(force = true)
+        assertEquals("a sign-out does not touch the backup", backup, first.latestBackup())
+        first.signIn("r2", ClientData("c", "s"), null).join()
+        assertEquals("a new sign-in with no channels does not touch it", backup, first.latestBackup())
+        val second = sidecar(File(app.cacheDir, "new.json"))
+        second.restore(backup).join()
+        assertEquals(account to setOf(channel.id), second.store.get().run { this.account to followed })
+        assertEquals(1, tv.rows.size)
+    }
+
+    @Test
+    fun `a copy goes to Download, and only the newest five stay`() = runBlocking {
+        val downloads = FakeDownloads.install()
+        (1..5).forEach { downloads.names[100L + it] = "tubelaunchersidecar-backup-2020-01-0$it.json" }
+        val sidecar = sidecar()
+        signedIn(sidecar)
+        repeat(2) { sidecar.backUp() }
+        assertEquals(5, downloads.names.size)
+        assertTrue(101L !in downloads.names && 102L in downloads.names)
+        val copy = ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, 1)
+        assertEquals(sidecar.latestBackup(), sidecar.readBackup(copy))
     }
 
     @Test
     fun `the state is read again after a restart, and a broken file does not stop the app`() = runBlocking {
         val file = File(app.cacheDir, "again.json")
-        val saved = Store(file).update { Library.played(it, playback(5), 1_000) }
+        val saved = Store(file).update { it.copy(videos = mapOf(video to watched)) }
         assertEquals(saved, Store(file).get())
         file.writeText("{broken")
         assertEquals(SavedState(), Store(file).get())
     }
 
     @Test
-    fun `SmartTube's player gives its video and place`() {
-        val session = MediaSession(app, "SmartTube")
-        val played = mutableListOf<Playback>()
-        val controller = session.controller
-        shadowOf(controller).setMetadata(
-            MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_MEDIA_ID, video)
-                .putString(MediaMetadata.METADATA_KEY_TITLE, "A video").putString(MediaMetadata.METADATA_KEY_ARTIST, "Garden Talk")
-                .putLong(MediaMetadata.METADATA_KEY_DURATION, 1_200_000).build()
-        )
-        val player = FollowedPlayer(controller) { played += it }
-        player.start()
-        assertTrue(played.isEmpty())
-        player.onPlaybackStateChanged(state(PlaybackState.STATE_PLAYING, 300_000))
-        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(60))
-        player.onPlaybackStateChanged(state(PlaybackState.STATE_STOPPED, 0))
-        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMinutes(30))
-        player.onSessionDestroyed()
-        assertEquals(Playback(video, "A video", "Garden Talk", 1_200_000, 360_000), played.last())
-        val count = played.size
-        player.end()
-        assertEquals(count, played.size)
+    fun `a player counts as closed when it is gone, and not when another opens`() {
+        var closed = 0
+        val watch = PlayerWatch { closed++ }
+        watch.players(emptySet())
+        watch.players(setOf("a"))
+        watch.players(setOf("a", "b"))
+        assertEquals(0, closed)
+        watch.players(setOf("b"))
+        watch.players(setOf("b"))
+        assertEquals(1, closed)
     }
-
-    private fun state(state: Int, position: Long) =
-        PlaybackState.Builder().setState(state, position, 1f, SystemClock.elapsedRealtime()).build()
 }

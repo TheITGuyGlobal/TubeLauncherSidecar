@@ -17,7 +17,7 @@ import okhttp3.OkHttpClient
 open class SidecarApp :
     Application(),
     Configuration.Provider {
-    val sidecar: Sidecar by lazy { Sidecar(Store(File(filesDir, "state.json")), lazy(::youTube), WatchNext(this)) }
+    val sidecar: Sidecar by lazy { Sidecar(Store(File(filesDir, "state.json")), lazy(::youTube), WatchNext(this), BackupFiles(this)) }
 
     override val workManagerConfiguration: Configuration get() = Configuration.Builder().build()
 

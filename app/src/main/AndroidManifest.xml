@@ -6,6 +6,9 @@
     <!-- To add the app's cards to Watch Next (an app can read and change only its own). -->
     <uses-permission android:name="com.android.providers.tv.permission.WRITE_EPG_DATA" />
 
+    <!-- Only for "Check the TV's rows": the cards and rows of YouTube and SmartTube (asked for there). -->
+    <uses-permission android:name="android.permission.READ_TV_LISTINGS" />
+
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
@@ -15,13 +18,23 @@
         <package android:name="org.smarttube.stable" />
         <package android:name="com.liskovsoft.smarttubetv.beta" />
         <package android:name="com.teamsmart.videomanager.tv" />
+        <!-- Which apps can choose a backup file. -->
+        <intent>
+            <action android:name="android.intent.action.OPEN_DOCUMENT" />
+            <data android:mimeType="*/*" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.GET_CONTENT" />
+            <data android:mimeType="*/*" />
+        </intent>
     </queries>
 
     <application
         android:name=".SidecarApp"
-        android:allowBackup="false"
+        android:allowBackup="true"
         android:banner="@drawable/banner"
         android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="false"
@@ -35,6 +48,14 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+            <!-- A backup from a file manager: Open with, or Share. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/json" />
+                <data android:mimeType="text/json" />
             </intent-filter>
         </activity>
 
@@ -72,7 +93,7 @@
             </intent-filter>
         </receiver>
 
-        <!-- Android lets an app follow another app's player only with notification access. No notification is read. -->
+        <!-- Tells the app that SmartTube's player closed. Android asks for notification access. No notification is read. -->
         <service
             android:name=".PlaybackListener"
             android:exported="true"
