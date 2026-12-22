@@ -66,10 +66,15 @@ class SidecarTest {
     }
 
     @After
-    fun tearDown() = server.shutdown()
+    fun tearDown() {
+        runBlocking { made.forEach { it.stop() } }
+        server.shutdown()
+    }
 
     private val feed get() = "<feed xmlns:yt=\"y\"><entry><yt:videoId>$video</yt:videoId><title>New one</title>" +
         "<link href=\"https://www.youtube.com/watch?v=$video\"/><published>${Instant.now().minusSeconds(60)}</published></entry></feed>"
+
+    private val made = mutableListOf<Sidecar>()
 
     private fun sidecar(file: File = File(app.cacheDir, "s.json")) = Sidecar(
         Store(file),
@@ -78,7 +83,7 @@ class SidecarTest {
         BackupFiles(app),
         afterCloseMs = 0,
         settleMs = 200
-    )
+    ).also { made += it }
 
     private val account = Account("r", ClientData("c", "s"), "Me")
 
