@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0
+
+- The app now opens with the YouTube sign-in, which has a QR code, and needs it.
+- The app asks YouTube for your progress when SmartTube closes, if you allow it.
+- A backup keeps your settings, account and channels.
+- The first update after the TV starts is after 1 minute, and you can change this.
+- Sign out is now an option in the settings.
+- "Check the TV's rows" shows what YouTube and SmartTube give to the home screen.
+
 ## 0.1.0
 
 - Continue watching shows the videos that you did not finish in SmartTube.

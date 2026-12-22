@@ -25,7 +25,10 @@ data class Settings(
     /** The most new videos from one channel. */
     val newPerChannel: Int = 3,
     /** Whether SmartTube changes to the signed-in account when a card opens (its `account_name` extra). */
-    val selectAccount: Boolean = false
+    val selectAccount: Boolean = false,
+    /** How long after the TV starts the app first asks YouTube. */
+    val startDelayMinutes: Int = 1,
+    val autoBackup: Boolean = true
 )
 
 /** The YouTube account that the app is signed in to. [pageId] is set only for a brand account. */
@@ -73,7 +76,11 @@ data class SavedState(
 )
 
 private val videoId = Regex("[A-Za-z0-9_-]+")
+private val videoLink = Regex("(?:v=|v%3D|youtu\\.be/|/watch/|vnd\\.youtube:/*)([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])")
 private const val VIDEO_ID_LENGTH = 11
 
 /** Whether [this] can be a YouTube video id: ids come from other apps too. */
 fun String?.isVideoId(): Boolean = this != null && length == VIDEO_ID_LENGTH && videoId.matches(this)
+
+/** The YouTube video's id in another app's link, or null. */
+fun videoIn(link: String): String? = videoLink.find(link)?.groupValues?.get(1)

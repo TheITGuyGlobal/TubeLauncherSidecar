@@ -1,10 +1,13 @@
 package com.biskyt.tubelaunchersidecar.ui
 
+import android.net.Uri
+import android.text.format.DateUtils
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
@@ -13,23 +16,26 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.LocalContentColor
-import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
-import com.biskyt.tubelaunchersidecar.PlaybackListener
+import com.biskyt.tubelaunchersidecar.BackupFiles
 import com.biskyt.tubelaunchersidecar.Sidecar
+import com.biskyt.tubelaunchersidecar.TvRows
+import com.biskyt.tubelaunchersidecar.core.Backup
 import com.biskyt.tubelaunchersidecar.core.Library
 import com.biskyt.tubelaunchersidecar.core.SavedState
-import com.biskyt.tubelaunchersidecar.core.SignInCode
-import com.biskyt.tubelaunchersidecar.core.SignInResult
-import com.biskyt.tubelaunchersidecar.core.YouTubeAccount
+import com.biskyt.tubelaunchersidecar.core.SmartTubeApp
+import com.biskyt.tubelaunchersidecar.say
+import com.biskyt.tubelaunchersidecar.ui.common.BoardHelpText
 import com.biskyt.tubelaunchersidecar.ui.common.BoardOption
 import com.biskyt.tubelaunchersidecar.ui.common.BoardOptionText
 import com.biskyt.tubelaunchersidecar.ui.common.BoardPanel
@@ -39,108 +45,19 @@ import com.biskyt.tubelaunchersidecar.ui.common.BoardPanelText
 import com.biskyt.tubelaunchersidecar.ui.common.BoardPanelTitle
 import com.biskyt.tubelaunchersidecar.ui.common.BoardRow
 import com.biskyt.tubelaunchersidecar.ui.common.OneLine
-import com.biskyt.tubelaunchersidecar.ui.common.QrCode
 import com.biskyt.tubelaunchersidecar.ui.common.Toggle
 import com.biskyt.tubelaunchersidecar.ui.common.rememberFirstFocus
+import com.biskyt.tubelaunchersidecar.ui.theme.Palette
 import com.biskyt.tubelaunchersidecar.ui.theme.bd
 import java.io.IOException
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-
-private sealed interface SignInStep {
-    data object Starting : SignInStep
-    data class Code(val code: SignInCode) : SignInStep
-    data class Choose(val code: SignInCode, val refreshToken: String, val accounts: List<YouTubeAccount>) : SignInStep
-    data class Failed(val reason: String) : SignInStep
-}
-
-/** Signs in to YouTube with a code that the user types on a phone or computer. */
-@Composable
-fun SignInPanel(sidecar: Sidecar, onDismiss: () -> Unit) {
-    var step by remember { mutableStateOf<SignInStep>(SignInStep.Starting) }
-    var tries by remember { mutableIntStateOf(0) }
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(tries) {
-        step = SignInStep.Starting
-        step = try {
-            val code = sidecar.youTube.startSignIn()
-            step = SignInStep.Code(code)
-            when (val result = waitForUser(sidecar, code)) {
-                is SignInResult.Done -> {
-                    val accounts = sidecar.youTube.accounts(result.refreshToken, code.client)
-                    if (accounts.size < 2) {
-                        sidecar.signIn(result.refreshToken, code.client, accounts.firstOrNull())
-                        onDismiss()
-                        return@LaunchedEffect
-                    }
-                    SignInStep.Choose(code, result.refreshToken, accounts)
-                }
-                is SignInResult.Failed -> SignInStep.Failed(result.reason)
-            }
-        } catch (e: IOException) {
-            SignInStep.Failed(e.message ?: "No connection to YouTube")
-        }
-    }
-    BoardPanel(onDismiss) {
-        BoardPanelTitle("Sign in to YouTube")
-        when (val s = step) {
-            SignInStep.Starting -> BoardPanelText("Asking YouTube for a code…")
-            is SignInStep.Code -> CodeStep(s.code, onDismiss)
-            is SignInStep.Choose -> {
-                BoardPanelSubtitle("Choose the account that you use in SmartTube.")
-                val first = rememberFirstFocus()
-                val start = s.accounts.indexOfFirst { it.selected }.coerceAtLeast(0)
-                s.accounts.forEachIndexed { i, account ->
-                    BoardOption(account.name, modifier = if (i == start) first else Modifier) {
-                        scope.launch {
-                            sidecar.signIn(s.refreshToken, s.code.client, account)
-                            onDismiss()
-                        }
-                    }
-                }
-            }
-            is SignInStep.Failed -> {
-                BoardPanelText(s.reason)
-                BoardOption("Try again", modifier = rememberFirstFocus()) { tries++ }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CodeStep(code: SignInCode, onDismiss: () -> Unit) {
-    BoardPanelText("On a phone or computer, open ${code.url.removePrefix("https://www.")} and type this code:")
-    Text(code.userCode, style = MaterialTheme.typography.displaySmall, modifier = Modifier.padding(vertical = 8.bd))
-    QrCode(code.url, Modifier.size(150.bd))
-    BoardPanelText("Google shows this as a sign-in to YouTube on TV. This panel closes when you finish.", Modifier.padding(vertical = 8.bd))
-    BoardOption("Cancel", modifier = rememberFirstFocus(), onClick = onDismiss)
-}
-
-/** Asks YouTube, as often as it allows, until the user finished or the code is too old. */
-private suspend fun waitForUser(sidecar: Sidecar, code: SignInCode): SignInResult.End {
-    var wait = code.intervalMs
-    var left = code.expiresInMs
-    while (left > 0) {
-        delay(wait)
-        left -= wait
-        val result = try {
-            sidecar.youTube.checkSignIn(code)
-        } catch (_: IOException) {
-            SignInResult.Waiting // The connection can come back while the code is good.
-        }
-        when (result) {
-            SignInResult.Waiting -> Unit
-            SignInResult.SlowDown -> wait += code.intervalMs
-            is SignInResult.End -> return result
-        }
-    }
-    return SignInResult.Failed("The code is too old.")
-}
 
 @Composable
 fun SignOutPanel(sidecar: Sidecar, state: SavedState, onDismiss: () -> Unit) = BoardPanel(onDismiss) {
     BoardPanelTitle(state.account?.name ?: "YouTube account")
-    BoardPanelText("If you sign out, the app forgets your subscriptions and the channels that you chose. SmartTube does not change.")
+    BoardPanelText(
+        "If you sign out, the app forgets your channels and shows no more cards. A backup keeps them. SmartTube does not change."
+    )
     BoardOption("Stay signed in", modifier = rememberFirstFocus(), onClick = onDismiss)
     BoardOption("Sign out", danger = true) {
         sidecar.change { s, _ -> Library.signOut(s) }
@@ -185,11 +102,99 @@ fun ChannelsPanel(sidecar: Sidecar, state: SavedState, onDismiss: () -> Unit) = 
     }
 }
 
-/** For a TV with no notification access page. */
+/** For a TV that has no screen to give a permission. [command] gives it from a computer. */
 @Composable
-fun AccessPanel(onDismiss: () -> Unit) = BoardPanel(onDismiss) {
-    BoardPanelTitle("Notification access")
-    BoardPanelText("This TV has no screen for it. From a computer, give the access with this command:")
-    BoardPanelText("adb shell cmd notification allow_listener com.biskyt.tubelaunchersidecar/${PlaybackListener::class.java.name}")
+fun AccessPanel(command: String, onDismiss: () -> Unit) = BoardPanel(onDismiss) {
+    BoardPanelTitle("This TV has no screen for it")
+    AdbCommand(command)
     BoardOption("Close", modifier = rememberFirstFocus(), onClick = onDismiss)
+}
+
+@Composable
+private fun AdbCommand(command: String) {
+    BoardPanelText("From a computer, give the access with this command:")
+    BoardPanelText(command)
+}
+
+/** Chooses a backup, says what is in it, and restores it. [file] is one that another app opened. */
+@Composable
+fun RestorePanel(sidecar: Sidecar, file: Uri?, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var latest by remember { mutableStateOf<Backup?>(null) }
+    var chosen by remember { mutableStateOf<Backup?>(null) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    suspend fun read(uri: Uri) = try {
+        problem = null
+        chosen = sidecar.readBackup(uri)
+    } catch (e: IOException) {
+        problem = e.message
+    }
+    LaunchedEffect(file) {
+        latest = sidecar.latestBackup()
+        file?.let { read(it) }
+    }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        result.data?.data?.let { scope.launch { read(it) } }
+    }
+    BoardPanel(onDismiss) {
+        BoardPanelTitle("Restore a backup")
+        val backup = chosen
+        if (backup != null) {
+            BoardPanelText(
+                "${ago(backup.madeAt)}: ${backup.account.name ?: "YouTube account"}, channels for new videos: ${backup.followed.size}."
+            )
+            BoardPanelText("The app's settings, account and channels change to those of the backup.")
+            BoardOption("Restore", modifier = rememberFirstFocus("restore")) {
+                sidecar.restore(backup)
+                onDismiss()
+            }
+            BoardOption("Cancel", onClick = onDismiss)
+        } else {
+            BoardPanelText("Copies are in the TV's ${BackupFiles.FOLDER} folder.")
+            problem?.let { BoardPanelText(it, color = Palette.danger) }
+            BoardOption("Choose a file", modifier = rememberFirstFocus()) {
+                if (!pickBackup(context, picker::launch)) {
+                    problem = "This TV has no file picker. Open the backup from a file manager, with Tube Launcher Sidecar."
+                }
+            }
+            latest?.let { BoardOption("Latest backup", ago(it.madeAt)) { chosen = it } }
+        }
+    }
+}
+
+internal fun ago(time: Long) = DateUtils.getRelativeTimeSpanString(time).toString()
+
+/** What YouTube and SmartTube give to the TV's home screen: see [TvRows]. */
+@Composable
+fun TvRowsPanel(app: SmartTubeApp, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val rows = remember { TvRows(context.applicationContext) }
+    var allowed by remember { mutableStateOf(rows.allowed) }
+    var looks by remember { mutableIntStateOf(0) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed = rows.allowed }
+    val parts by produceState<List<TvRows.Part>?>(null, allowed, looks) {
+        value = null
+        if (allowed) value = rows.read()
+    }
+    BoardPanel(onDismiss, width = 640.bd, scroll = false) {
+        BoardPanelTitle("What the TV's rows hold")
+        if (!allowed) {
+            BoardPanelText("The app needs the TV listings permission to read them. If Android does not ask, use a computer.")
+            AdbCommand("adb shell pm grant ${context.packageName} ${TvRows.PERMISSION}")
+            BoardOption("Allow", modifier = rememberFirstFocus("allow")) { ask.launch(TvRows.PERMISSION) }
+            return@BoardPanel
+        }
+        BoardOption("Read again", modifier = rememberFirstFocus()) { looks++ }
+        BoardOption("Ask ${app.label} to update its rows", "Then wait a minute, and read again.") {
+            context.say(if (rows.askSmartTube(app)) "Asked ${app.label}" else "${app.label} is not installed")
+        }
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(BoardPanelGap)) {
+            parts.orEmpty().forEach { part ->
+                item { BoardPanelSubtitle(part.title) }
+                // A row for each, so that the remote can scroll to it.
+                items(part.lines) { line -> BoardRow({}) { Text(line, Modifier.padding(10.bd), style = BoardHelpText.current) } }
+            }
+        }
+    }
 }

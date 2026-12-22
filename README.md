@@ -14,9 +14,9 @@ This is a personal project. It has no connection with SmartTube, YouTube or Goog
 ## Set up
 
 1. Install the APK from the [releases](https://github.com/TheITGuyGlobal/TubeLauncherSidecar/releases) page.
-2. Open the app, and turn on **Follow SmartTube's player**. Android then shows its notification access page.
-3. Select **Account**, and type the code on a phone or computer.
-4. Select **Channels for new videos**, and turn on the channels that you want.
+2. Open the app, and scan its QR code with your phone to sign in to YouTube. The app does nothing without the sign-in.
+3. Select **Channels for new videos**, and turn on the channels that you want.
+4. Turn on **Update when SmartTube closes**. Android then shows its notification access page.
 
 SmartTube beta is the default. To use the other version, change **Open videos in**.
 
@@ -30,22 +30,36 @@ adb shell cmd notification allow_listener com.biskyt.tubelaunchersidecar/com.bis
 
 | Data | Source | Sign-in |
 | --- | --- | --- |
-| Your place in videos on this TV | SmartTube's media session, on the TV | No |
-| Videos that you watched on other devices | YouTube's history page | Yes |
+| Part-watched videos | YouTube's history page | Yes |
 | Your subscriptions | YouTube's subscriptions page | Yes |
 | New videos | YouTube's public channel feeds | No |
 
-The sign-in stays in the app's private storage on the TV. The app does not write to your YouTube account.
+The app asks YouTube when SmartTube's player closes, when the launcher asks, and each hour. After the TV starts, it waits
+for 1 minute. You can change this time in the settings. The app does not write to your YouTube account.
 
 **Know this before you sign in:** the app signs in as YouTube's own TV app, as SmartTube does. Google does not offer
-this access to other apps, so it can stop at any time, and it can be against YouTube's terms. Without it, part-watched
-videos from this TV still work.
+this access to other apps, so it can stop at any time, and it can be against YouTube's terms. Without it, the app does
+not work.
+
+## Backup
+
+A backup has your settings, your account and your channels. The app makes one after a change:
+- The latest one is in the app's private storage. Android copies it to your Google account, if the TV's backup is on.
+- A copy for each day is in `Download/TubeLauncherSidecar`, and the newest 5 stay. On Android 9 and earlier, the copies
+  are in the app's own folder.
+
+**A backup file holds your YouTube sign-in.** Do not share it. Other apps on the TV with access to files can read the
+copies. To make no copies, turn off **Automatic backup**.
+
+To restore, select **Restore a backup** on the sign-in screen or in the settings.
 
 ## Limits
 
-- SmartTube has a setting that turns off playback notifications. With it, the app cannot see your place in videos.
+- SmartTube has a setting that turns off playback notifications. With it, the app does not know that the
+  player closed.
 - **Mark as watched** changes only the Continue watching row.
-- YouTube's history gives a percentage, so your place from another device is approximate.
+- YouTube's history gives a percentage, so your place on a card is approximate. SmartTube
+  opens the video at its own place.
 - New videos do not include Shorts.
 
 ## Build

@@ -1,7 +1,5 @@
 package com.biskyt.tubelaunchersidecar.core
 
-import kotlin.math.abs
-
 /** A video as YouTube's history lists it. [percent] is how much was watched, 0 when YouTube gives none. */
 data class HistoryItem(
     val id: String,
@@ -14,9 +12,6 @@ data class HistoryItem(
 
 /** A video in a channel's public feed. */
 data class FeedEntry(val id: String, val title: String, val publishedAt: Long)
-
-/** Where SmartTube's player was in a video, from its media session. */
-data class Playback(val id: String, val title: String, val channelName: String?, val durationMs: Long, val positionMs: Long)
 
 /** A Continue watching card. [at] orders it among the other apps' cards. */
 data class Card(
@@ -36,19 +31,17 @@ internal const val DAY = 24 * HOUR
 
 /** From here on, a video counts as watched: YouTube's own mark has no exact rule, and end credits differ. */
 private const val WATCHED_PERCENT = 95
-private const val WATCHED_LEFT_MS = 20 * SECOND
 
 /** Less than this is a look at a video, not a start. */
 private const val STARTED_PERCENT = 3
-private const val STARTED_MS = MINUTE
 
 /** A shorter video gets no part-watched card. */
 private const val SHORTEST_MS = 2 * MINUTE
 private const val PART_WATCHED_DAYS = 30
 private const val KEEP_DAYS = 60
 
-/** YouTube's percentage is coarse: within this of the position from SmartTube, the exact position stays. */
-private const val SAME_PERCENT = 10
+/** A place that the app made from a percentage can be this far from it. */
+private const val SAME_PERCENT = 1
 
 /** The gap between the times given to the first history read, which has only an order. */
 private const val FIRST_READ_GAP_MS = 3 * HOUR
@@ -60,8 +53,12 @@ private fun percentOf(positionMs: Long, durationMs: Long): Int = if (durationMs 
 
 /** The changes to the saved videos. Each gives a new state, and none reads a clock or the network. */
 object Library {
-    /** The cards for Continue watching, newest first: the part-watched videos, then the followed channels' new ones. */
+    /**
+     * The cards for Continue watching, newest first: the part-watched videos, then the followed channels' new ones.
+     * With no sign-in, there are none.
+     */
     fun cards(state: SavedState, now: Long): List<Card> {
+        if (state.account == null) return emptyList()
         val s = state.settings
         val part = state.videos.values
             .filter {
@@ -91,29 +88,6 @@ object Library {
 
     private fun Video.picture() = pictureUrl(id, largePicture == true)
 
-    /** SmartTube played [p] here, up to its position at [now]. */
-    fun played(state: SavedState, p: Playback, now: Long): SavedState {
-        if (!p.id.isVideoId()) return state
-        val known = state.videos[p.id]
-        // A paused player says the same place again as it closes. That is no new play: a removed card stays away.
-        if (known != null && known.lastWatchedAt > 0 && abs(p.positionMs - known.positionMs) < SECOND) return state
-        val percent = percentOf(p.positionMs, p.durationMs)
-        val watched = p.durationMs > 0 && (percent >= WATCHED_PERCENT || p.durationMs - p.positionMs <= WATCHED_LEFT_MS)
-        val started = watched || p.positionMs >= STARTED_MS || (percent >= STARTED_PERCENT && p.positionMs >= STARTED_MS / 2)
-        // A look at a video changes nothing. SmartTube is also at 0 for a moment before it goes to its saved position.
-        if (!started) return state
-        val channelName = p.channelName ?: known?.channelName
-        val video = (known ?: Video(p.id, p.title)).copy(
-            channelName = channelName,
-            channelId = known?.channelId ?: state.subscriptions.singleOrNull { it.name == channelName }?.id,
-            durationMs = p.durationMs.takeIf { it > 0 } ?: known?.durationMs ?: 0,
-            positionMs = p.positionMs,
-            watched = watched,
-            lastWatchedAt = now
-        )
-        return state.with(video)
-    }
-
     /**
      * Takes in YouTube's history ([items], newest first), read at [now]. It gives an order and a percentage, but no
      * times. So a video whose percentage changed since the last read was watched after that read. Videos below the
@@ -129,21 +103,20 @@ object Library {
             val older = !first && lastKnown >= 0 && i > lastKnown
             if (older || before[item.id] == item.percent || item.percent < STARTED_PERCENT) return@forEachIndexed
             val at = if (first) now - (i + 1) * FIRST_READ_GAP_MS else maxOf(state.historyAt, now - (i + 1) * SECOND)
-            result = result.with(watchedElsewhere(state.videos[item.id], item, at, state.historyAt))
-        }
-        // The names and channels of videos that SmartTube told of: its media session has no channel id.
-        items.forEach { item ->
-            val known = result.videos[item.id] ?: return@forEach
-            if (known.channelId == null && item.channelId != null) result = result.with(known.copy(channelId = item.channelId))
+            val known = state.videos[item.id]
+            result = when {
+                // What the user chose after the last read wins: the change found now is probably from before the choice.
+                known != null && !first && known.watched && known.lastWatchedAt >= state.historyAt -> result
+                known != null && !first && known.removedAt >= state.historyAt -> result.with(watched(known, item, state.historyAt, false))
+                else -> result.with(watched(known, item, at, first))
+            }
         }
         return result.copy(history = items.associate { it.id to it.percent }, historyAt = now)
     }
 
-    /** [known] with what the history says. The position and time from SmartTube on this TV stay if they agree with it. */
-    private fun watchedElsewhere(known: Video?, item: HistoryItem, at: Long, lastRead: Long): Video {
-        if (known != null && known.lastWatchedAt > 0) {
-            // Played on this TV since the last read: SmartTube's own position is newer than YouTube's.
-            if (known.lastWatchedAt >= lastRead) return known
+    /** [known] with what the history says. On a [first] read, a place that the app knew already is no new play. */
+    private fun watched(known: Video?, item: HistoryItem, at: Long, first: Boolean): Video {
+        if (first && known != null && known.lastWatchedAt > 0) {
             val mine = if (known.watched) 100 else percentOf(known.positionMs, known.durationMs)
             if (mine - item.percent in -SAME_PERCENT..SAME_PERCENT) return known
         }
@@ -193,15 +166,11 @@ object Library {
     fun signIn(state: SavedState, account: Account): SavedState =
         state.copy(account = account, history = emptyMap(), historyAt = 0, lastError = null)
 
-    /** Signed out: the account and what came with it go. The videos played on this TV stay. */
-    fun signOut(state: SavedState): SavedState = state.copy(
-        account = null,
-        subscriptions = emptyList(),
-        subscriptionsAt = 0,
-        followed = emptySet(),
-        history = emptyMap(),
-        historyAt = 0
-    )
+    /** Signed out by the user: only the settings stay. */
+    fun signOut(state: SavedState): SavedState = SavedState(settings = state.settings)
+
+    fun restore(state: SavedState, backup: Backup): SavedState = signIn(state, backup.account)
+        .copy(settings = backup.settings, subscriptions = backup.subscriptions, subscriptionsAt = 0, followed = backup.followed)
 
     private fun SavedState.with(video: Video) = copy(videos = videos + (video.id to video))
 

@@ -22,25 +22,37 @@ class RefreshReceiver : BroadcastReceiver() {
     }
 }
 
-/** One refresh in the background. As the TV starts, it waits until the TV had time to show its home screen. */
+/** One refresh in the background. As the TV starts, it waits as long as the settings say. */
 class RefreshWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {
-        if (quietLeft() > 0) return Result.retry()
-        applicationContext.sidecar.refresh()
+        val sidecar = applicationContext.sidecar
+        val wait = sidecar.store.get().settings.startDelayMinutes
+        val quietLeft = TimeUnit.MINUTES.toMillis(wait.toLong()) - SystemClock.elapsedRealtime()
+        if (quietLeft > 0) afterStart(quietLeft) else sidecar.refresh()
         return Result.success()
     }
 
+    /** One such job is enough. If this is it (the TV started again before it ran), the next one follows it. */
+    private fun afterStart(waitMs: Long) {
+        val policy = if (AFTER_START in tags) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.KEEP
+        enqueue(applicationContext, AFTER_START, policy, waitMs)
+    }
+
     companion object {
-        private const val START_QUIET_MS = 120_000L
+        private const val AFTER_START = "after start"
+
+        /** The shortest wait in the settings: in this time, a request does not even start the worker. */
+        private val SHORTEST_WAIT_MS = TimeUnit.MINUTES.toMillis(1)
         private const val EVERY_HOURS = 1L
         private val online = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
-        private fun quietLeft() = (START_QUIET_MS - SystemClock.elapsedRealtime()).coerceAtLeast(0)
+        fun once(context: Context) =
+            enqueue(context, "refresh", ExistingWorkPolicy.KEEP, (SHORTEST_WAIT_MS - SystemClock.elapsedRealtime()).coerceAtLeast(0))
 
-        fun once(context: Context) {
-            val work = OneTimeWorkRequestBuilder<RefreshWorker>().setConstraints(online)
-                .setInitialDelay(quietLeft(), TimeUnit.MILLISECONDS).build()
-            WorkManager.getInstance(context).enqueueUniqueWork("refresh", ExistingWorkPolicy.KEEP, work)
+        private fun enqueue(context: Context, name: String, policy: ExistingWorkPolicy, waitMs: Long) {
+            val work = OneTimeWorkRequestBuilder<RefreshWorker>().setConstraints(online).addTag(name)
+                .setInitialDelay(waitMs, TimeUnit.MILLISECONDS).build()
+            WorkManager.getInstance(context).enqueueUniqueWork(name, policy, work)
         }
 
         /** For a launcher that does not ask. */

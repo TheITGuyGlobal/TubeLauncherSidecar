@@ -1,10 +1,11 @@
 package com.biskyt.tubelaunchersidecar
 
+import android.net.Uri
 import com.biskyt.tubelaunchersidecar.core.Account
+import com.biskyt.tubelaunchersidecar.core.Backup
 import com.biskyt.tubelaunchersidecar.core.ClientData
 import com.biskyt.tubelaunchersidecar.core.FeedEntry
 import com.biskyt.tubelaunchersidecar.core.Library
-import com.biskyt.tubelaunchersidecar.core.Playback
 import com.biskyt.tubelaunchersidecar.core.SavedState
 import com.biskyt.tubelaunchersidecar.core.Settings
 import com.biskyt.tubelaunchersidecar.core.SignedOutException
@@ -22,6 +23,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -37,6 +39,8 @@ class Sidecar(
     val store: Store,
     youTubeSource: Lazy<YouTube>,
     private val watchNext: WatchNext,
+    private val backups: BackupFiles,
+    private val afterCloseMs: Long = 10_000,
     private val now: () -> Long = System::currentTimeMillis
 ) {
     /** Made at its first use: a card must open without it. */
@@ -51,27 +55,68 @@ class Sidecar(
     val refreshing: StateFlow<Boolean> = busy.asStateFlow()
 
     /** Does [change] in the background, and shows it in Continue watching. */
-    fun change(change: (SavedState, Long) -> SavedState): Job = scope.launch { update { change(it, now()) } }
+    fun change(change: (SavedState, Long) -> SavedState): Job = scope.launch {
+        update { change(it, now()) }
+        backUpIfChanged()
+    }
 
     fun settings(change: (Settings) -> Settings): Job = change { s, _ -> s.copy(settings = change(s.settings)) }
 
-    fun played(playback: Playback): Job = change { s, at -> Library.played(s, playback, at) }
+    @Volatile
+    private var afterClose: Job? = null
+
+    /** SmartTube's player closed. It tells YouTube the last place then, so the app asks for the history a moment later. */
+    fun playerClosed() {
+        afterClose?.cancel()
+        afterClose = scope.launch {
+            delay(afterCloseMs)
+            some(::readHistory)
+        }
+    }
 
     fun startRefresh(force: Boolean): Job = scope.launch { refresh(force) }
 
     /** Asks only for the new videos of [channels]. */
-    fun startFeeds(channels: Set<String>): Job = scope.launch {
-        working {
-            val error = attempt { readFeeds(channels) }
-            attempt(::findPictures)
-            store.update { it.copy(lastError = error) }
-            publish()
-        }
+    fun startFeeds(channels: Set<String>): Job = scope.launch { some { readFeeds(channels) } }
+
+    /** Only [part] of a refresh, and its cards. */
+    private suspend fun some(part: suspend () -> Unit) = working {
+        if (store.get().account != null) ask(part) { it }
     }
 
-    suspend fun signIn(refreshToken: String, client: ClientData, account: YouTubeAccount?) {
+    /** Runs [parts]; one that fails does not stop the others. Then shows the cards, with [change] made to the state too. */
+    private suspend fun ask(vararg parts: suspend () -> Unit, change: (SavedState) -> SavedState) {
+        val errors = parts.mapNotNull { attempt(it) }
+        attempt(::findPictures)
+        store.update { change(it).copy(lastError = errors.firstOrNull()) }
+        // Also with no change: a new video can be too old now.
+        publish()
+        backUpIfChanged()
+    }
+
+    /** Makes a backup now. Fails with an IOException that says why. */
+    suspend fun backUp() = backups.save(Backup.of(store.get(), now()) ?: throw IOException("Sign in first"))
+
+    suspend fun latestBackup(): Backup? = backups.latest()
+
+    suspend fun readBackup(file: Uri): Backup = backups.read(file)
+
+    fun restore(backup: Backup): Job = scope.launch {
+        update { Library.restore(it, backup) }
+        refresh(force = true)
+    }
+
+    private suspend fun backUpIfChanged() {
+        val state = store.get()
+        val backup = Backup.of(state, now()) ?: return
+        if (!state.settings.autoBackup || !backup.replaces(backups.latest())) return
+        attempt { backups.save(backup) }?.let { problem -> store.update { it.copy(lastError = problem) } }
+    }
+
+    /** In the app's own scope: the sign-in screen goes as soon as the account is there. */
+    fun signIn(refreshToken: String, client: ClientData, account: YouTubeAccount?): Job = scope.launch {
         update { Library.signIn(it, Account(refreshToken, client, account?.name, account?.pageId)) }
-        startRefresh(force = true)
+        refresh(force = true)
     }
 
     private suspend fun update(change: (SavedState) -> SavedState) {
@@ -103,13 +148,11 @@ class Sidecar(
      * fails does not stop the others. Without [force], it does nothing soon after the last time.
      */
     suspend fun refresh(force: Boolean = false) = working {
-        val since = now() - store.get().refreshedAt
+        val state = store.get()
+        if (state.account == null) return@working publish()
+        val since = now() - state.refreshedAt
         if (!force && since in 0 until REFRESH_GAP_MS) return@working
-        val errors = listOfNotNull(attempt(::readHistory), attempt { readSubscriptions(force) }, attempt { readFeeds() })
-        attempt(::findPictures)
-        store.update { Library.prune(it, now()).copy(refreshedAt = now(), lastError = errors.firstOrNull()) }
-        // Also with no change: a new video can be too old now.
-        publish()
+        ask(::readHistory, { readSubscriptions(force) }, { readFeeds() }) { Library.prune(it, now()).copy(refreshedAt = now()) }
     }
 
     /** Runs [part]; gives why it failed, or null. */
@@ -117,7 +160,7 @@ class Sidecar(
         part()
         null
     } catch (e: SignedOutException) {
-        // The followed channels stay: their feeds need no sign-in.
+        // The followed channels stay for the next sign-in.
         update { it.copy(account = null) }
         e.message
     } catch (e: IOException) {

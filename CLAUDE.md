@@ -2,15 +2,17 @@
 
 An Android TV app in Kotlin that adds SmartTube videos to Android's Watch Next table. MyTVLauncher shows that table as
 Continue watching. For the user's view, see `README.md`.
-- `core` (pure Kotlin): the YouTube client, the readers of its replies, the playback tracker and the card rules.
-- `app` (Android): storage, Watch Next, the media session listener, the worker and the screens.
+- `core` (pure Kotlin): the YouTube client, the readers of its replies, the backup and the card rules.
+- `app` (Android): storage, Watch Next, the listener for SmartTube's player, the worker and the screens.
 
 ## Rules from the owner
 - Write all text as the `plain-english` skill says (`.claude/skills/plain-english/SKILL.md`).
 - Run `/simplify` and `/code-review` before each commit.
 - The first version went straight to `main`. Each later change goes through a pull request.
 - This is a sidecar. Do not fork SmartTube, and do not ask for a change in it.
-- Get data from SmartTube on the TV where it offers it. Ask YouTube only for the rest.
+- The app needs the YouTube sign-in. Without it, only the sign-in screen shows, and there are no cards.
+- The progress comes from YouTube, when SmartTube's player closes. The app does not follow the player's position.
+- A backup has the settings, the chosen channels and the account, as the owner asked.
 - New videos come only from channels that the user chose. Never add new videos of every subscription.
 - SmartTube beta is the default version.
 - Never slow the start of the TV or the launcher's home page (see below).
@@ -19,7 +21,8 @@ Continue watching. For the user's view, see `README.md`.
 ## The launcher never waits
 - The launcher reads only Android's Watch Next table. This app writes to it in the background.
 - `SidecarApp.onCreate` does nothing. Android starts the process with the TV, for `PlaybackListener`.
-- `RefreshWorker` waits until the TV has been on for 2 minutes. WorkManager starts at its first use.
+- `RefreshWorker` waits until the TV has been on for the time in the settings (1 minute at first).
+  WorkManager starts at its first use.
 - `PlayActivity` and `ItemOptionsActivity` read the app's own file only. The exception is **Open channel** for a video
   with no known channel: it asks YouTube after the user selects it.
 
@@ -34,8 +37,8 @@ Continue watching. For the user's view, see `README.md`.
 - Its packages are in `SmartTubeApp`, with the names from before 2026. `AndroidManifest.xml` lists them too.
 - It takes `https://www.youtube.com/` links for a video or channel. It ignores `t=0`.
 - The `account_name` extra selects its account with that name.
-- It has no API for its history or positions. Its media session gives the video's id, title, channel name and place.
-- The session gives no channel id. The history fills it in, or the subscriptions when one name matches.
+- It has no API for its history or positions. Its media session ends when its player closes: `PlaybackListener`.
+- Its rows on the TV's home screen, and those of the YouTube app: see `docs/local-rows.md`.
 
 ## YouTube
 - The sign-in and the `youtubei` calls are YouTube's private API for its TV app. They change without notice.
