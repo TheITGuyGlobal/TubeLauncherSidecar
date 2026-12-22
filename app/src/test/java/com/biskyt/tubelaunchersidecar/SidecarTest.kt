@@ -102,7 +102,7 @@ class SidecarTest {
         sidecar.change { s, _ -> s.copy(account = account) }.join()
         val row = tv.rows.values.single()
         assertEquals(
-            listOf("A video", "Garden Talk", video, 300_000, 1_200_000),
+            listOf("Garden Talk", "A video", video, 300_000, 1_200_000),
             listOf("title", "episode_title", "internal_provider_id", "last_playback_position_millis", "duration_millis").map(row::get)
         )
         val writes = tv.writes
@@ -154,7 +154,7 @@ class SidecarTest {
         signedIn(sidecar)
         sidecar.refresh()
         val state = sidecar.store.get()
-        assertEquals("New · Garden Talk", tv.rows.values.single().get("episode_title"))
+        assertEquals(listOf("Garden Talk", "New"), listOf("title", "episode_title").map(tv.rows.values.single()::get))
         assertNotNull(state.lastError)
         assertEquals("a server error does not sign out", account, state.account)
         val before = requests

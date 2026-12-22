@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.4
+
+- Continue watching cards now show the channel's name in place of the video's title.
+
 ## 0.2.3
 
 - Left and Right now change the settings that have a value.

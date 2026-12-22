@@ -13,11 +13,14 @@ data class HistoryItem(
 /** A video in a channel's public feed. */
 data class FeedEntry(val id: String, val title: String, val publishedAt: Long)
 
-/** A Continue watching card. [at] orders it among the other apps' cards. */
+/**
+ * A Continue watching card. Its [title] is the channel's name (the owner, 2026-12-22), or the video's if the channel is
+ * not known. [at] orders it among the other apps' cards.
+ */
 data class Card(
     val id: String,
     val title: String,
-    val subtitle: String?,
+    val subtitle: String,
     val pictureUrl: String,
     val at: Long,
     val durationMs: Long,
@@ -70,7 +73,7 @@ object Library {
             }
             .sortedByDescending { it.lastWatchedAt }
             .take(s.partWatched)
-            .map { Card(it.id, it.title, it.channelName, it.picture(), it.lastWatchedAt, it.durationMs, it.positionMs) }
+            .map { Card(it.id, it.cardTitle(), it.title, it.picture(), it.lastWatchedAt, it.durationMs, it.positionMs) }
         val new = videos
             .filter {
                 it.lastWatchedAt == 0L &&
@@ -80,9 +83,11 @@ object Library {
             .groupBy { it.channelId }.values
             .flatMap { ofChannel -> ofChannel.sortedByDescending { it.publishedAt }.take(s.newPerChannel) }
             // With no length: the launcher shows the time left in place of the subtitle, and "New" matters more.
-            .map { Card(it.id, it.title, listOfNotNull("New", it.channelName).joinToString(" · "), it.picture(), it.publishedAt, 0, 0) }
+            .map { Card(it.id, it.cardTitle(), "New", it.picture(), it.publishedAt, 0, 0) }
         return (part + new).sortedByDescending { it.at }
     }
+
+    private fun Video.cardTitle() = channelName ?: title
 
     private fun Video.picture() = pictureUrl(id, largePicture == true)
 
