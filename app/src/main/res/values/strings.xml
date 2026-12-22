@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app is in English only, so its screens hold their own text. Here is only what Android or shared files read. -->
+<resources>
+    <string name="app_name">Tube Launcher Sidecar</string>
+    <string name="common_qr_description">QR code for %1$s</string>
+</resources>

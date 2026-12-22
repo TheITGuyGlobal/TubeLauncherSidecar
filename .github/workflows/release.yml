@@ -1,0 +1,95 @@
+name: Release
+
+# Started by hand on main: it runs the checks, then makes the tag and the GitHub release with the signed APK.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Read the version
+        id: version
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          version=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          [ "$GITHUB_REF" = refs/heads/main ] || fail "A release is made from main only"
+          status=0
+          git ls-remote --exit-code --tags origin "refs/tags/v$version" > /dev/null || status=$?
+          [ "$status" = 2 ] || fail "Tag v$version exists already, or the check for it failed ($status)"
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: Checks and tests
+        run: ./gradlew ktlintCheck detekt lintDebug :core:test :app:testDebugUnitTest
+
+      # The organisation's key, when this repository can read it. Without it, the public development key signs the APK.
+      - name: Set up the signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_2_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_2_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::warning::No signing secrets: the public development key signs this release."
+            echo "SIGNED_WITH=development" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          store="$RUNNER_TEMP/release.keystore"
+          password=$(printf '%s' "$KEYSTORE_PASSWORD" | tr -d '\r')
+          # GitHub hides only the secret as it is stored, and this is not always the same text.
+          echo "::add-mask::$password"
+          echo "$KEYSTORE_BASE64" | base64 -d > "$store"
+          alias=$(keytool -list -keystore "$store" -storepass "$password" | sed -n 's/^\([^,]*\), .*PrivateKeyEntry.*$/\1/p')
+          if [ "$(printf '%s\n' "$alias" | grep -c .)" -ne 1 ]; then
+            echo "::error::The keystore did not open, or does not hold exactly one key."
+            exit 1
+          fi
+          {
+            echo "SIDECAR_KEYSTORE=$store"
+            echo "SIDECAR_KEYSTORE_PASSWORD=$password"
+            echo "SIDECAR_KEY_ALIAS=$alias"
+            echo "SIGNED_WITH=release"
+          } >> "$GITHUB_ENV"
+
+      - name: Build the APK
+        run: ./gradlew :app:assembleRelease
+
+      - name: Collect files
+        run: |
+          v=${{ steps.version.outputs.version }}
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk "dist/TubeLauncherSidecar-$v.apk"
+          (cd dist && sha256sum TubeLauncherSidecar-*.apk > SHA256SUMS.txt)
+          .github/scripts/release-notes.sh "$v" > dist/notes.md
+          if [ "$SIGNED_WITH" = development ]; then
+            printf '\n> **Test build:** the public development key signed this APK.\n' >> dist/notes.md
+          fi
+
+      - uses: softprops/action-gh-release@v3
+        with:
+          tag_name: v${{ steps.version.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          name: Tube Launcher Sidecar ${{ steps.version.outputs.version }}
+          body_path: dist/notes.md
+          prerelease: ${{ env.SIGNED_WITH == 'development' || startsWith(steps.version.outputs.version, '0.') }}
+          files: |
+            dist/TubeLauncherSidecar-*.apk
+            dist/SHA256SUMS.txt
