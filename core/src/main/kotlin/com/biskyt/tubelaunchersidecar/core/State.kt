@@ -65,7 +65,7 @@ data class SavedState(
     val account: Account? = null,
     val subscriptions: List<Subscription> = emptyList(),
     val subscriptionsAt: Long = 0,
-    /** The channels whose new videos go in Continue watching. */
+    /** The channels whose videos go in Continue watching, both part-watched and new. */
     val followed: Set<String> = emptySet(),
     val videos: Map<String, Video> = emptyMap(),
     /** How much of each video YouTube's history gave at the last read, in percent: to find what changed. */
@@ -73,7 +73,14 @@ data class SavedState(
     val historyAt: Long = 0,
     val refreshedAt: Long = 0,
     val lastError: String? = null
-)
+) {
+    /**
+     * The id of the channel that [video] is from, or null. YouTube's history gives some videos a channel name and no id:
+     * then it is the subscription with that name, if only one has it.
+     */
+    fun channelIdOf(video: Video): String? =
+        video.channelId ?: subscriptions.filter { it.name == video.channelName }.distinctBy { it.id }.singleOrNull()?.id
+}
 
 private val videoId = Regex("[A-Za-z0-9_-]+")
 private val videoLink = Regex("(?:v=|v%3D|youtu\\.be/|/watch/|vnd\\.youtube:/*)([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])")

@@ -71,8 +71,8 @@ fun ChannelsPanel(sidecar: Sidecar, state: SavedState, onDismiss: () -> Unit) = 
     val channels = remember(state.subscriptions) {
         state.subscriptions.sortedWith(compareBy({ it.id !in state.followed }, { it.name.lowercase() }))
     }
-    BoardPanelTitle("Channels for new videos")
-    BoardPanelSubtitle("OK turns a channel on or off.")
+    BoardPanelTitle("Channels")
+    BoardPanelSubtitle("Continue watching shows part-watched and new videos of these channels only.")
     if (channels.isEmpty()) {
         BoardPanelText("There are no subscriptions yet. If an update runs now, they show here when it ends.")
         BoardOption("Update now", modifier = rememberFirstFocus()) { sidecar.startRefresh(force = true) }
@@ -142,7 +142,7 @@ fun RestorePanel(sidecar: Sidecar, file: Uri?, onDismiss: () -> Unit) {
         val backup = chosen
         if (backup != null) {
             BoardPanelText(
-                "${ago(backup.madeAt)}: ${backup.account.name ?: "YouTube account"}, channels for new videos: ${backup.followed.size}."
+                "${ago(backup.madeAt)}: ${backup.account.name ?: "YouTube account"}, channels: ${backup.followed.size}."
             )
             BoardPanelText("The app's settings, account and channels change to those of the backup.")
             BoardOption("Restore", modifier = rememberFirstFocus("restore")) {

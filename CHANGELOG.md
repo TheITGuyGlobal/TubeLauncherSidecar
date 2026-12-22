@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- Continue watching shows part-watched videos only from the channels that you choose.
+
 ## 0.2.0
 
 - The app now opens with the YouTube sign-in, which has a QR code, and needs it.

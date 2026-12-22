@@ -112,8 +112,8 @@ class ScreensTest {
             picture("settings")
             press("Open videos in")
             compose.waitAdvancingClock { state?.settings?.app == SmartTubeApp.STABLE }
-            press("Channels for new videos")
-            compose.waitForText("OK turns a channel on or off.")
+            press("Channels")
+            compose.waitForText("Continue watching shows part-watched")
             compose.waitAdvancingClock { "Night Sky" in compose.focusedText() }
             picture("channels")
             press("Slow Trains")
@@ -138,7 +138,7 @@ class ScreensTest {
         val file = File(app.cacheDir, "opened.json").apply { writeText(Backup.of(state!!, 1)!!.toJson()) }
         val intent = Intent(app, MainActivity::class.java).setAction(Intent.ACTION_VIEW).setData(Uri.fromFile(file))
         ActivityScenario.launch<MainActivity>(intent).use {
-            compose.waitForText("channels for new videos: 1")
+            compose.waitForText("channels: 1")
             press("Cancel")
             press("Restore a backup")
             compose.waitForText("Choose a file")
@@ -170,7 +170,7 @@ class ScreensTest {
             compose.waitForText("How to prune roses")
             compose.waitAdvancingClock { "Resume" in compose.focusedText() }
             picture("options")
-            press("Show new videos from this channel")
+            press("Show videos from this channel")
             compose.waitAdvancingClock { channels[0].id in state?.followed.orEmpty() }
         }
     }
