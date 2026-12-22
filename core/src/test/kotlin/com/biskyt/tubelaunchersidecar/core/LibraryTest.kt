@@ -27,7 +27,7 @@ class LibraryTest {
         val part = start.play(1, 25)
         val card = Library.cards(part, now).single()
         assertEquals(listOf(5 * minute, 20 * minute, now), listOf(card.positionMs, card.durationMs, card.at))
-        assertEquals("Garden Talk", card.subtitle)
+        assertEquals("Garden Talk" to "Video 1", card.title to card.subtitle)
         assertEquals(followed.id, part.videos.getValue(id(1)).channelId)
         assertEquals(emptyList<String>(), part.play(1, 100).ids())
     }
@@ -77,7 +77,7 @@ class LibraryTest {
         s = Library.feed(s, followed, listOf(entry(1, 1), entry(2, 2), entry(3, 3), entry(4, 30)), now)
         s = Library.feed(s, other, listOf(entry(5, 1)), now)
         assertEquals(listOf(id(1), id(2)), s.ids())
-        assertEquals("New · Garden Talk", Library.cards(s, now).first().subtitle)
+        assertEquals("Garden Talk" to "New", Library.cards(s, now).first().let { it.title to it.subtitle })
         assertEquals(emptyList<String>(), Library.follow(s, followed.id, false).ids())
         assertEquals(emptyList<String>(), Library.cards(s, now + 8 * DAY).map { it.id })
     }

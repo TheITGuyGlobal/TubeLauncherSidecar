@@ -29,7 +29,7 @@ class WatchNext(private val context: Context) {
                     val card = Card(
                         id = c.getString(1).orEmpty(),
                         title = c.getString(2).orEmpty(),
-                        subtitle = c.getString(3),
+                        subtitle = c.getString(3).orEmpty(),
                         pictureUrl = c.getString(4).orEmpty(),
                         at = c.getLong(5),
                         durationMs = c.getLong(6),
@@ -68,7 +68,7 @@ class WatchNext(private val context: Context) {
         .setWatchNextType(if (positionMs > 0) WatchNextPrograms.WATCH_NEXT_TYPE_CONTINUE else WatchNextPrograms.WATCH_NEXT_TYPE_NEW)
         .setLastEngagementTimeUtcMillis(at)
         .setTitle(title)
-        // Android's table has no column for a channel's name. Launchers show the episode's title under the title.
+        // Launchers show the episode's title under the title.
         .setEpisodeTitle(subtitle)
         .setPosterArtUri(pictureUrl.toUri())
         .setPosterArtAspectRatio(PreviewProgramColumns.ASPECT_RATIO_16_9)
