@@ -19,6 +19,7 @@ import com.biskyt.tubelaunchersidecar.testutil.FakeTvProvider
 import java.io.File
 import java.time.Instant
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
@@ -75,7 +76,8 @@ class SidecarTest {
         lazyOf(YouTube(OkHttpClient(), server.url("/").toString().trimEnd('/'))),
         WatchNext(app),
         BackupFiles(app),
-        afterCloseMs = 0
+        afterCloseMs = 0,
+        settleMs = 200
     )
 
     private val account = Account("r", ClientData("c", "s"), "Me")
@@ -103,6 +105,18 @@ class SidecarTest {
         assertEquals(writes, tv.writes)
         sidecar.change { s, now -> Library.remove(s, video, now) }.join()
         assertTrue(tv.rows.isEmpty())
+    }
+
+    @Test
+    fun `steps in a row all count, and write the cards and the backup once`() = runBlocking {
+        val sidecar = sidecar()
+        signedIn(sidecar)
+        sidecar.change { s, _ -> s.copy(videos = mapOf(video to watched)) }.join()
+        val steps = List(4) { sidecar.settings { it.copy(newDays = it.newDays + 1) } }
+        steps.joinAll()
+        assertEquals(listOf(true, true, true, false), steps.map { it.isCancelled })
+        assertEquals(11, sidecar.store.get().settings.newDays)
+        assertEquals(11, sidecar.latestBackup()?.settings?.newDays)
     }
 
     @Test

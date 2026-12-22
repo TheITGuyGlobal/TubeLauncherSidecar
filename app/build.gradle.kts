@@ -14,8 +14,8 @@ android {
         // Android's Watch Next table, which the app writes to, came with Android 8.0.
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.2.2"
+        versionCode = 5
+        versionName = "0.2.3"
     }
 
     androidResources { localeFilters += "en" }

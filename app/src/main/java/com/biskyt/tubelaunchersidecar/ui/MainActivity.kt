@@ -96,12 +96,10 @@ internal const val ACCENT = 0xFFF2766B.toInt()
 
 private enum class Panel { SIGN_OUT, CHANNELS, ACCESS, RESTORE }
 
-private val dayChoices = listOf(3, 7, 14, 30)
-private val newChoices = listOf(1, 3, 5, 10)
-private val partChoices = listOf(5, 10, 20)
-private val startChoices = listOf(1, 2, 5, 10)
-
-private fun List<Int>.after(value: Int) = firstOrNull { it > value } ?: first()
+private val days = 1..30
+private val perChannel = 1..15 // A channel's feed has no more.
+private val partWatched = 1..20
+private val startMinutes = 1..10
 
 private fun count(n: Int, one: String, many: String = one + "s") = "$n ${if (n == 1) one else many}"
 
@@ -164,12 +162,13 @@ private fun SmartTubeRows(sidecar: Sidecar, state: SavedState, open: (Panel) -> 
         onPauseOrDispose { }
     }
     SectionTitle("SmartTube")
-    SettingRow(
+    CycleSettingRow(
         "Open videos in",
-        if (installed) "Press OK to change to ${app.next().label}." else "${app.label} is not installed on this TV.",
-        { sidecar.settings { it.copy(app = app.next()) } },
+        if (installed) null else "${app.label} is not installed on this TV.",
+        app.label,
+        { sidecar.settings { it.copy(app = it.app.next()) } },
         rememberFirstFocus()
-    ) { Text(app.label) }
+    )
     SettingRow(
         "Update when SmartTube closes",
         "Android tells the app only with notification access. The app reads no notifications.",
@@ -201,20 +200,21 @@ private fun CardRows(sidecar: Sidecar, state: SavedState) {
     val s = state.settings
     val refreshing by sidecar.refreshing.collectAsStateWithLifecycle()
     SectionTitle("Continue watching", Modifier.padding(top = 18.dp))
-    SettingRow("New videos stay for", null, { sidecar.settings { it.copy(newDays = dayChoices.after(it.newDays)) } }) {
-        Text(count(s.newDays, "day"))
+    NumberSettingRow("New videos stay for", null, count(s.newDays, "day"), days) { new ->
+        sidecar.settings { it.copy(newDays = new(it.newDays)) }
     }
-    SettingRow("New videos from each channel", null, { sidecar.settings { it.copy(newPerChannel = newChoices.after(it.newPerChannel)) } }) {
-        Text("At most ${s.newPerChannel}")
+    NumberSettingRow("New videos from each channel", null, "At most ${s.newPerChannel}", perChannel) { new ->
+        sidecar.settings { it.copy(newPerChannel = new(it.newPerChannel)) }
     }
-    SettingRow("Part-watched videos", null, { sidecar.settings { it.copy(partWatched = partChoices.after(it.partWatched)) } }) {
-        Text("At most ${s.partWatched}")
+    NumberSettingRow("Part-watched videos", null, "At most ${s.partWatched}", partWatched) { new ->
+        sidecar.settings { it.copy(partWatched = new(it.partWatched)) }
     }
-    SettingRow(
+    NumberSettingRow(
         "First update after the TV starts",
         "The app does nothing before this, so that the TV starts fast.",
-        { sidecar.settings { it.copy(startDelayMinutes = startChoices.after(it.startDelayMinutes)) } }
-    ) { Text("After ${count(s.startDelayMinutes, "minute")}") }
+        "After ${count(s.startDelayMinutes, "minute")}",
+        startMinutes
+    ) { new -> sidecar.settings { it.copy(startDelayMinutes = new(it.startDelayMinutes)) } }
     SettingRow("Update now", state.lastError?.let { "The last update had a problem: $it" }, { sidecar.startRefresh(force = true) }) {
         Text(
             when {

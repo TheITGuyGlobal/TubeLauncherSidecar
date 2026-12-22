@@ -1,6 +1,7 @@
 package com.biskyt.tubelaunchersidecar
 
 import android.net.Uri
+import androidx.annotation.MainThread
 import com.biskyt.tubelaunchersidecar.core.Account
 import com.biskyt.tubelaunchersidecar.core.Backup
 import com.biskyt.tubelaunchersidecar.core.ClientData
@@ -41,6 +42,7 @@ class Sidecar(
     private val watchNext: WatchNext,
     private val backups: BackupFiles,
     private val afterCloseMs: Long = 10_000,
+    private val settleMs: Long = 1_000,
     private val now: () -> Long = System::currentTimeMillis
 ) {
     /** Made at its first use: a card must open without it. */
@@ -60,7 +62,20 @@ class Sidecar(
         backUpIfChanged()
     }
 
-    fun settings(change: (Settings) -> Settings): Job = change { s, _ -> s.copy(settings = change(s.settings)) }
+    private var settled: Job? = null
+
+    /** Saves the change now. A held key makes many: the cards and the backup follow once, a moment after the last one. */
+    @MainThread
+    fun settings(change: (Settings) -> Settings): Job {
+        val saved = scope.launch { store.update { it.copy(settings = change(it.settings)) } }
+        settled?.cancel()
+        return scope.launch {
+            saved.join()
+            delay(settleMs)
+            publish()
+            backUpIfChanged()
+        }.also { settled = it }
+    }
 
     @Volatile
     private var afterClose: Job? = null
