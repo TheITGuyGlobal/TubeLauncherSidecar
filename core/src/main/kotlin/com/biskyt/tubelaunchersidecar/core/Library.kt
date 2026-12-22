@@ -54,16 +54,16 @@ private fun percentOf(positionMs: Long, durationMs: Long): Int = if (durationMs 
 /** The changes to the saved videos. Each gives a new state, and none reads a clock or the network. */
 object Library {
     /**
-     * The cards for Continue watching, newest first: the part-watched videos, then the followed channels' new ones.
-     * With no sign-in, there are none.
+     * The cards for Continue watching, newest first: the part-watched videos, then the new ones, only of the
+     * followed channels. With no sign-in, there are none.
      */
     fun cards(state: SavedState, now: Long): List<Card> {
         if (state.account == null) return emptyList()
         val s = state.settings
-        val part = state.videos.values
+        val videos = state.videos.values.filter { !it.watched && state.channelIdOf(it) in state.followed }
+        val part = videos
             .filter {
                 it.positionMs > 0 &&
-                    !it.watched &&
                     it.durationMs >= SHORTEST_MS &&
                     it.lastWatchedAt > it.removedAt &&
                     it.lastWatchedAt > now - PART_WATCHED_DAYS * DAY
@@ -71,16 +71,14 @@ object Library {
             .sortedByDescending { it.lastWatchedAt }
             .take(s.partWatched)
             .map { Card(it.id, it.title, it.channelName, it.picture(), it.lastWatchedAt, it.durationMs, it.positionMs) }
-        val new = state.videos.values
+        val new = videos
             .filter {
-                it.channelId in state.followed &&
-                    it.lastWatchedAt == 0L &&
-                    !it.watched &&
+                it.lastWatchedAt == 0L &&
                     it.removedAt == 0L &&
                     it.publishedAt > now - s.newDays * DAY
             }
             .groupBy { it.channelId }.values
-            .flatMap { videos -> videos.sortedByDescending { it.publishedAt }.take(s.newPerChannel) }
+            .flatMap { ofChannel -> ofChannel.sortedByDescending { it.publishedAt }.take(s.newPerChannel) }
             // With no length: the launcher shows the time left in place of the subtitle, and "New" matters more.
             .map { Card(it.id, it.title, listOfNotNull("New", it.channelName).joinToString(" · "), it.picture(), it.publishedAt, 0, 0) }
         return (part + new).sortedByDescending { it.at }
@@ -123,7 +121,7 @@ object Library {
         val duration = item.durationMs.takeIf { it > 0 } ?: known?.durationMs ?: 0
         return (known ?: Video(item.id, item.title)).copy(
             channelId = known?.channelId ?: item.channelId,
-            channelName = known?.channelName ?: item.channelName,
+            channelName = item.channelName ?: known?.channelName,
             durationMs = duration,
             positionMs = duration * item.percent / 100,
             watched = item.percent >= WATCHED_PERCENT,

@@ -52,11 +52,13 @@ class ItemOptionsActivity : ComponentActivity() {
         BoardOption(if (started) "Resume" else "Play", modifier = rememberFirstFocus()) { open(state, SmartTube.video(video.id)) }
         if (started) BoardOption("Play from start") { open(state, SmartTube.video(video.id, fromStart = true)) }
         BoardOption("Open channel") { openChannel(state, video) }
-        state.subscriptions.find { it.id == video.channelId }?.let { channel ->
-            val on = channel.id in state.followed
-            BoardOption(if (on) "Do not show new videos from this channel" else "Show new videos from this channel") {
-                sidecar.change { s, _ -> Library.follow(s, channel.id, !on) }
-                if (!on) sidecar.startFeeds(setOf(channel.id))
+        val channel = state.channelIdOf(video)
+        val on = channel in state.followed
+        // Also for a chosen channel that is no longer a subscription: Settings does not list it.
+        if (channel != null && (on || state.subscriptions.any { it.id == channel })) {
+            BoardOption(if (on) "Do not show videos from this channel" else "Show videos from this channel") {
+                sidecar.change { s, _ -> Library.follow(s, channel, !on) }
+                if (!on) sidecar.startFeeds(setOf(channel))
                 finish()
             }
         }
@@ -81,7 +83,7 @@ class ItemOptionsActivity : ComponentActivity() {
 
     /** SmartTube's player does not say which channel a video is from. So for some videos, YouTube is asked now. */
     private fun openChannel(state: SavedState, video: Video) {
-        video.channelId?.let { return open(state, SmartTube.channel(it)) }
+        state.channelIdOf(video)?.let { return open(state, SmartTube.channel(it)) }
         lifecycleScope.launch {
             val address = try {
                 sidecar.youTube.channelAddress(video.id)

@@ -173,8 +173,8 @@ private fun YouTubeRows(sidecar: Sidecar, state: SavedState, open: (Panel) -> Un
     val name = state.account?.name
     SectionTitle("YouTube", Modifier.padding(top = 18.dp))
     SettingRow(
-        "Channels for new videos",
-        "Only these channels add new videos to Continue watching.",
+        "Channels",
+        "Only videos from these channels show in Continue watching.",
         { open(Panel.CHANNELS) }
     ) { Text("${state.subscriptions.count { it.id in state.followed }} of ${state.subscriptions.size}") }
     if (name != null) {

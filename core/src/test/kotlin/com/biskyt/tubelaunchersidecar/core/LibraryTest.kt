@@ -18,7 +18,7 @@ class LibraryTest {
     /** The user got to [percent] of video [n] at [at], as a later history read tells it. */
     private fun SavedState.play(n: Int, percent: Int, at: Long = now) =
         Library.history(copy(history = history + (id(99) to 1), historyAt = at), listOf(item(n, percent)), at)
-    private fun item(n: Int, percent: Int) = HistoryItem(id(n), "Video $n", other.id, "Other", 20 * minute, percent)
+    private fun item(n: Int, percent: Int) = HistoryItem(id(n), "Video $n", followed.id, followed.name, 20 * minute, percent)
     private fun entry(n: Int, daysAgo: Int) = FeedEntry(id(n), "Video $n", now - daysAgo * DAY)
     private fun SavedState.ids() = Library.cards(this, now).map { it.id }
 
@@ -27,9 +27,42 @@ class LibraryTest {
         val part = start.play(1, 25)
         val card = Library.cards(part, now).single()
         assertEquals(listOf(5 * minute, 20 * minute, now), listOf(card.positionMs, card.durationMs, card.at))
-        assertEquals("Other", card.subtitle)
-        assertEquals(other.id, part.videos.getValue(id(1)).channelId)
+        assertEquals("Garden Talk", card.subtitle)
+        assertEquals(followed.id, part.videos.getValue(id(1)).channelId)
         assertEquals(emptyList<String>(), part.play(1, 100).ids())
+    }
+
+    @Test
+    fun `a part-watched video of a channel that is not chosen has no card`() {
+        val items = listOf(
+            item(1, 40),
+            item(2, 40).copy(channelId = other.id, channelName = other.name),
+            item(3, 40).copy(channelId = null),
+            item(4, 40).copy(channelId = null, channelName = null)
+        )
+        val s = Library.history(start, items, now)
+        assertEquals("a channel with no id counts by its name", listOf(id(1), id(3)), s.ids())
+        assertEquals(listOf(id(2)), Library.follow(Library.follow(s, followed.id, false), other.id, true).ids())
+    }
+
+    @Test
+    fun `a chosen channel keeps its cards when the subscriptions leave it out`() {
+        val s = Library.history(start, listOf(item(1, 40)), now)
+        assertEquals(listOf(id(1)), s.copy(subscriptions = listOf(other)).ids())
+    }
+
+    @Test
+    fun `a name that two channels have says nothing about the channel`() {
+        val s = Library.history(start, listOf(item(1, 40).copy(channelId = null)), now)
+        assertTrue(s.copy(subscriptions = s.subscriptions + other.copy(name = followed.name)).ids().isEmpty())
+    }
+
+    @Test
+    fun `a video with no channel id takes its channel's new name`() {
+        val s = Library.history(start, listOf(item(1, 40).copy(channelId = null)), now)
+        val renamed = s.copy(subscriptions = listOf(followed.copy(name = "Garden Talk TV")))
+        val again = Library.history(renamed, listOf(item(1, 50).copy(channelId = null, channelName = "Garden Talk TV")), now + 1000)
+        assertEquals(listOf(id(1)), again.ids())
     }
 
     @Test

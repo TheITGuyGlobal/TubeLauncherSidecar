@@ -13,7 +13,9 @@ Continue watching. For the user's view, see `README.md`.
 - The app needs the YouTube sign-in. Without it, only the sign-in screen shows, and there are no cards.
 - The progress comes from YouTube, when SmartTube's player closes. The app does not follow the player's position.
 - A backup has the settings, the chosen channels and the account, as the owner asked.
-- New videos come only from channels that the user chose. Never add new videos of every subscription.
+- All cards, part-watched and new, come only from channels that the user chose. Never show every subscription.
+- Release each new version after its merge, unless the owner says otherwise: merge the pull request when its CI passes,
+  then start `release.yml`.
 - SmartTube beta is the default version.
 - Never slow the start of the TV or the launcher's home page (see below).
 - The app is for personal use, in English only, and is not on Google Play.

@@ -5,7 +5,9 @@ This Android TV app adds SmartTube videos to the Continue watching row of
 
 The row shows two types of video:
 - **Part-watched videos**, with your place in each one.
-- **New videos**, only from the channels that you choose from your YouTube subscriptions.
+- **New videos**.
+
+Both come only from the channels that you choose from your YouTube subscriptions.
 
 A card opens its video in SmartTube. Hold OK on a card for more options, such as **Open channel**.
 
@@ -15,7 +17,7 @@ This is a personal project. It has no connection with SmartTube, YouTube or Goog
 
 1. Install the APK from the [releases](https://github.com/TheITGuyGlobal/TubeLauncherSidecar/releases) page.
 2. Open the app, and scan its QR code with your phone to sign in to YouTube. The app does nothing without the sign-in.
-3. Select **Channels for new videos**, and turn on the channels that you want.
+3. Select **Channels**, and turn on the channels that you want.
 4. Turn on **Update when SmartTube closes**. Android then shows its notification access page.
 
 SmartTube beta is the default. To use the other version, change **Open videos in**.

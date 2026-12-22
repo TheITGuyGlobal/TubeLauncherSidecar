@@ -100,7 +100,7 @@ internal fun SignInPage(
                 is SignInStep.Failed -> Text(step.reason)
                 else -> Text(
                     "Scan the code with your phone, and allow the sign-in. Google shows it as YouTube on TV. The app then shows your " +
-                        "part-watched videos, and new videos from the channels that you choose, in Continue watching."
+                        "part-watched and new videos in Continue watching, only from the channels that you choose."
                 )
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

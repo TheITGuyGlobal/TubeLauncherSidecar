@@ -89,7 +89,8 @@ class SidecarTest {
     @Test
     fun `a part-watched video goes to Watch Next, once for each change`() = runBlocking {
         val sidecar = sidecar()
-        sidecar.change { s, _ -> s.copy(videos = mapOf(video to watched)) }.join()
+        val start = SavedState(subscriptions = listOf(channel), followed = setOf(channel.id), videos = mapOf(video to watched))
+        sidecar.change { _, _ -> start }.join()
         assertTrue("nothing with no sign-in", tv.rows.isEmpty())
         sidecar.change { s, _ -> s.copy(account = account) }.join()
         val row = tv.rows.values.single()
@@ -145,7 +146,8 @@ class SidecarTest {
     @Test
     fun `an update with no sign-in takes the old cards away`() = runBlocking {
         val old = sidecar()
-        old.change { s, _ -> s.copy(account = account, videos = mapOf(video to watched)) }.join()
+        signedIn(old)
+        old.change { s, _ -> s.copy(videos = mapOf(video to watched)) }.join()
         assertEquals(1, tv.rows.size)
         old.store.update { it.copy(account = null) }
         old.refresh()
