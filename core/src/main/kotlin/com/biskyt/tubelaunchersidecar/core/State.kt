@@ -83,11 +83,7 @@ data class SavedState(
 }
 
 private val videoId = Regex("[A-Za-z0-9_-]+")
-private val videoLink = Regex("(?:v=|v%3D|youtu\\.be/|/watch/|vnd\\.youtube:/*)([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])")
 private const val VIDEO_ID_LENGTH = 11
 
 /** Whether [this] can be a YouTube video id: ids come from other apps too. */
 fun String?.isVideoId(): Boolean = this != null && length == VIDEO_ID_LENGTH && videoId.matches(this)
-
-/** The YouTube video's id in another app's link, or null. */
-fun videoIn(link: String): String? = videoLink.find(link)?.groupValues?.get(1)

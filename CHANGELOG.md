@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.2
+
+- "Check the TV's rows" and its permission are gone.
+
 ## 0.2.1
 
 - Continue watching shows part-watched videos only from the channels that you choose.

@@ -46,7 +46,7 @@ internal sealed interface SignInStep {
 
 /** The whole app until the user signs in: it has nothing to show without YouTube. [problem] says why a sign-in ended. */
 @Composable
-fun SignInScreen(sidecar: Sidecar, problem: String?, restore: () -> Unit, check: () -> Unit) {
+fun SignInScreen(sidecar: Sidecar, problem: String?, restore: () -> Unit) {
     var step by remember { mutableStateOf<SignInStep>(SignInStep.Starting) }
     var tries by remember { mutableIntStateOf(0) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -72,21 +72,14 @@ fun SignInScreen(sidecar: Sidecar, problem: String?, restore: () -> Unit, check:
             SignInStep.Failed(e.message ?: "No connection to YouTube")
         }
     }
-    SignInPage(step, problem, { tries++ }, restore, check) { account ->
+    SignInPage(step, problem, { tries++ }, restore) { account ->
         (step as? SignInStep.Choose)?.let { sidecar.signIn(it.refreshToken, it.code.client, account) }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun SignInPage(
-    step: SignInStep,
-    problem: String?,
-    retry: () -> Unit,
-    restore: () -> Unit,
-    check: () -> Unit,
-    choose: (YouTubeAccount) -> Unit
-) {
+internal fun SignInPage(step: SignInStep, problem: String?, retry: () -> Unit, restore: () -> Unit, choose: (YouTubeAccount) -> Unit) {
     Row(
         Modifier.fillMaxHeight().verticalScroll(rememberScrollState()).padding(40.dp),
         horizontalArrangement = Arrangement.spacedBy(56.dp),
@@ -106,7 +99,6 @@ internal fun SignInPage(
             FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (step !is SignInStep.Choose) PillButton("Get a new code", retry, rememberFirstFocus())
                 PillButton("Restore a backup", restore)
-                PillButton("Check the TV's rows", check)
             }
         }
         (step as? SignInStep.Code)?.let { Code(it.code) }
