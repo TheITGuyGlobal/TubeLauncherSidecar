@@ -2,6 +2,7 @@ package com.biskyt.tubelaunchersidecar
 
 import android.content.Intent
 import android.net.Uri
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -11,7 +12,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.requestFocus
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -28,6 +31,7 @@ import com.biskyt.tubelaunchersidecar.testutil.FakeTvProvider
 import com.biskyt.tubelaunchersidecar.testutil.createUiEmptyComposeRule
 import com.biskyt.tubelaunchersidecar.testutil.focusedText
 import com.biskyt.tubelaunchersidecar.testutil.lookUpNioClasses
+import com.biskyt.tubelaunchersidecar.testutil.sendKey
 import com.biskyt.tubelaunchersidecar.testutil.stopMainThreadEffects
 import com.biskyt.tubelaunchersidecar.testutil.topRoot
 import com.biskyt.tubelaunchersidecar.testutil.waitAdvancingClock
@@ -118,6 +122,28 @@ class ScreensTest {
             picture("channels")
             press("Slow Trains")
             compose.waitAdvancingClock { state?.followed == setOf(channels[1].id, channels[2].id) }
+        }
+    }
+
+    @Test
+    fun `Left and Right step a number by 1, and stop at its ends`() {
+        val days = { state?.settings?.newDays }
+        ActivityScenario.launch(MainActivity::class.java).use {
+            compose.waitForText("New videos stay for")
+            compose.onNodeWithText("New videos stay for", substring = true).performScrollTo().requestFocus()
+            compose.waitAdvancingClock { "7 days" in compose.focusedText() }
+            compose.sendKey(KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.ACTION_DOWN)
+            compose.waitForText("◀ 8 days ▶")
+            compose.sendKey(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.ACTION_DOWN)
+            compose.waitForText("◀ 7 days ▶")
+            // Held: one step for each three repeats.
+            repeat(30) { compose.sendKey(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.ACTION_DOWN, it) }
+            compose.waitAdvancingClock { days() == 1 }
+            compose.waitForText("◀ 1 day ▶")
+            runBlocking { app.sidecar.store.update { it.copy(settings = it.settings.copy(newDays = 30)) } }
+            compose.waitForText("◀ 30 days ▶")
+            press("New videos stay for")
+            compose.waitForText("◀ 1 day ▶")
         }
     }
 

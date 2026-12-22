@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.3
+
+- Left and Right now change the settings that have a value.
+- The number settings now go in steps of 1.
+
 ## 0.2.2
 
 - "Check the TV's rows" and its permission are gone.
